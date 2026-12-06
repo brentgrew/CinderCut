@@ -8,6 +8,8 @@ import {
   Download,
   Monitor,
   Loader2,
+  Video,
+  Square,
 } from 'lucide-react';
 import {
   CanvasSlot,
@@ -48,6 +50,7 @@ import { MediaLibrary } from './components/MediaLibrary';
 import { CanvasWorkspace } from './components/CanvasWorkspace';
 import { TransitionsPanel } from './components/TransitionsPanel';
 import { MainTimeline } from './components/MainTimeline';
+import { ScreenRecorderModal } from './components/ScreenRecorderModal';
 import './App.css';
 
 const THEME_STORAGE_KEY = 'cindercut_theme';
@@ -102,6 +105,15 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<number>(0);
+
+  // Screen Recording State
+  const [recorderOpen, setRecorderOpen] = useState<boolean>(false);
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingChunksRef = useRef<BlobPart[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
 
   const importInputRef = useRef<HTMLInputElement>(null);
   const programCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -643,6 +655,122 @@ export default function App() {
     };
   };
 
+  // Screen Recording (Full Screen or Dynamic Window)
+  const handleStopScreenRecording = useCallback(() => {
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    if (recordingStreamRef.current) {
+      recordingStreamRef.current.getTracks().forEach((t) => t.stop());
+      recordingStreamRef.current = null;
+    }
+    setIsRecording(false);
+  }, []);
+
+  const handleStartScreenRecording = async ({
+    mode,
+    sourceId,
+    sourceName,
+    includeMic,
+  }: {
+    mode: 'screen' | 'window';
+    sourceId?: string;
+    sourceName?: string;
+    includeMic: boolean;
+  }) => {
+    try {
+      let videoStream: MediaStream;
+
+      if (window.cinderElectron?.isElectron && sourceId) {
+        videoStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: sourceId,
+              maxFrameRate: 30,
+            },
+          } as unknown as MediaTrackConstraints,
+        });
+      } else {
+        videoStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: mode === 'screen' ? 'monitor' : 'window',
+          } as MediaTrackConstraints,
+          audio: true,
+        });
+      }
+
+      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+
+      if (includeMic) {
+        try {
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          tracks.push(...micStream.getAudioTracks());
+        } catch {
+          showToast('Microphone unavailable — recording video only.');
+        }
+      } else if (videoStream.getAudioTracks().length > 0) {
+        tracks.push(...videoStream.getAudioTracks());
+      }
+
+      const combined = new MediaStream(tracks);
+      recordingStreamRef.current = combined;
+      recordingChunksRef.current = [];
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      const recorder = new MediaRecorder(combined, {
+        mimeType,
+        videoBitsPerSecond: 5_000_000,
+      });
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordingChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        const blob = new Blob(recordingChunksRef.current, { type: mimeType });
+        const label = sourceName
+          ? sourceName.replace(/[^a-z0-9_\-\s]/gi, '').slice(0, 24).trim()
+          : mode === 'screen'
+          ? 'FullScreen'
+          : 'Window';
+        const fileName = `Recording_${label}_${Date.now().toString().slice(-4)}.webm`;
+        const file = new File([blob], fileName, { type: mimeType });
+        try {
+          const item = await createMediaItemFromFile(file);
+          setMedia((prev) => [...prev, item]);
+          showToast(`Saved "${fileName}" to Media Library!`);
+        } catch {
+          showToast('Recording saved, but failed to read metadata.');
+        }
+      };
+
+      // Auto-stop if the user stops sharing from OS/browser bar
+      videoStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        handleStopScreenRecording();
+      });
+
+      recorder.start(250);
+      setRecordingSeconds(0);
+      setIsRecording(true);
+      setRecorderOpen(false);
+      recordingTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+      showToast(`Recording ${mode === 'screen' ? 'Full Screen' : 'Window'}…`);
+    } catch {
+      showToast('Screen recording was cancelled or blocked.');
+    }
+  };
+
   // Capture YouTube 1280x720 Thumbnail
   const handleCaptureThumbnail = () => {
     const canvas = programCanvasRef.current;
@@ -829,6 +957,27 @@ export default function App() {
             <Upload size={14} />
             Import
           </button>
+          {isRecording ? (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={handleStopScreenRecording}
+              title="Stop screen recording and add to Media Library"
+            >
+              <Square size={13} />
+              Stop REC ({recordingSeconds}s)
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setRecorderOpen(true)}
+              title="Capture Full Screen or Dynamic Window"
+            >
+              <Video size={14} />
+              Record Screen
+            </button>
+          )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={handleSave}>
             <Save size={14} />
             Save
@@ -1115,6 +1264,15 @@ export default function App() {
           }}
         />
       </div>
+
+      <ScreenRecorderModal
+        isOpen={recorderOpen}
+        isRecording={isRecording}
+        recordingSeconds={recordingSeconds}
+        onClose={() => setRecorderOpen(false)}
+        onStartRecording={handleStartScreenRecording}
+        onStopRecording={handleStopScreenRecording}
+      />
 
       {toast && <div className="toast">{toast}</div>}
     </div>
