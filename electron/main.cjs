@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, desktopCapturer, session } = require('electron');
 const path = require('path');
 
 function createWindow() {
@@ -27,21 +27,46 @@ function createWindow() {
   }
 }
 
-ipcMain.handle('get-desktop-sources', async (_event, types = ['screen', 'window']) => {
-  const sources = await desktopCapturer.getSources({
-    types,
-    thumbnailSize: { width: 320, height: 180 },
-    fetchWindowIcons: false,
-  });
-  return sources.map((s) => ({
+// Query screens and windows separately so Windows desktopCapturer returns ALL displays & open windows
+ipcMain.handle('get-desktop-sources', async () => {
+  const [screens, windows] = await Promise.all([
+    desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 320, height: 180 },
+      fetchWindowIcons: false,
+    }),
+    desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width: 320, height: 180 },
+      fetchWindowIcons: false,
+    }),
+  ]);
+
+  const mapSource = (s, kind) => ({
     id: s.id,
-    name: s.name,
-    kind: s.id.startsWith('screen:') ? 'screen' : 'window',
-    thumbnail: s.thumbnail.toDataURL(),
-  }));
+    name: s.name || (kind === 'screen' ? 'Display' : 'Window'),
+    kind,
+    thumbnail: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '',
+  });
+
+  const screenItems = screens.map((s) => mapSource(s, 'screen'));
+  const windowItems = windows
+    .filter((s) => s.name && s.name.trim().length > 0)
+    .map((s) => mapSource(s, 'window'));
+
+  return [...screenItems, ...windowItems];
 });
 
 app.whenReady().then(() => {
+  // Enable native OS screen/window picker for getDisplayMedia as well
+  session.defaultSession.setDisplayMediaRequestHandler(
+    async (_request, callback) => {
+      const sources = await desktopCapturer.getSources({ types: ['screen'] });
+      callback({ video: sources[0], audio: 'loopback' });
+    },
+    { useSystemPicker: true }
+  );
+
   createWindow();
 
   app.on('activate', () => {

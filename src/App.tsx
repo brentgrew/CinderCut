@@ -676,16 +676,18 @@ export default function App() {
     sourceId,
     sourceName,
     includeMic,
+    useSystemPicker,
   }: {
     mode: 'screen' | 'window';
     sourceId?: string;
     sourceName?: string;
     includeMic: boolean;
+    useSystemPicker?: boolean;
   }) => {
     try {
       let videoStream: MediaStream;
 
-      if (window.cinderElectron?.isElectron && sourceId) {
+      if (window.cinderElectron?.isElectron && sourceId && !useSystemPicker) {
         videoStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {

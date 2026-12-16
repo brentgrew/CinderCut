@@ -36,6 +36,7 @@ interface ScreenRecorderModalProps {
     sourceId?: string;
     sourceName?: string;
     includeMic: boolean;
+    useSystemPicker?: boolean;
   }) => void;
   onStopRecording: () => void;
 }
@@ -152,7 +153,13 @@ export const ScreenRecorderModal: React.FC<ScreenRecorderModalProps> = ({
                     onClick={() => setSelectedId(src.id)}
                     disabled={isRecording}
                   >
-                    <img src={src.thumbnail} alt={src.name} />
+                    {src.thumbnail ? (
+                      <img src={src.thumbnail} alt={src.name} />
+                    ) : (
+                      <div className="recorder-thumb-fallback">
+                        {src.kind === 'screen' ? <Monitor size={24} /> : <AppWindow size={24} />}
+                      </div>
+                    )}
                     <span title={src.name}>{src.name}</span>
                   </button>
                 ))
@@ -191,22 +198,41 @@ export const ScreenRecorderModal: React.FC<ScreenRecorderModalProps> = ({
                 Stop &amp; Save ({formatTime(recordingSeconds)})
               </button>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={isElectron && !activeSource}
-                onClick={() =>
-                  onStartRecording({
-                    mode,
-                    sourceId: activeSource?.id,
-                    sourceName: activeSource?.name,
-                    includeMic,
-                  })
-                }
-              >
-                <Circle size={13} />
-                Start Recording
-              </button>
+              <>
+                {isElectron && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      onStartRecording({
+                        mode,
+                        includeMic,
+                        useSystemPicker: true,
+                      })
+                    }
+                    title="Open Windows native screen & window picker"
+                  >
+                    <Monitor size={13} />
+                    System Picker
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={isElectron && !activeSource}
+                  onClick={() =>
+                    onStartRecording({
+                      mode,
+                      sourceId: activeSource?.id,
+                      sourceName: activeSource?.name,
+                      includeMic,
+                    })
+                  }
+                >
+                  <Circle size={13} />
+                  Start Recording
+                </button>
+              </>
             )}
           </div>
         </div>
