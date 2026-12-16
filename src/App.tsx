@@ -476,25 +476,30 @@ export default function App() {
     []
   );
 
-  // Seam finder: transitions can ONLY be placed between two clips
+  // Snap point finder: transitions snap to the start/end of any scene or between scenes
   const findNearestSeam = useCallback(
-    (targetTime: number, clips: TimelineClip[]): number | null => {
-      if (clips.length < 2) return null;
+    (targetTime: number, clips: TimelineClip[]): number => {
+      if (clips.length === 0) return 0;
       const sorted = [...clips].sort((a, b) => a.startTime - b.startTime);
-      const seams: number[] = [];
-      for (let i = 0; i < sorted.length - 1; i++) {
-        const endA = sorted[i].startTime + sorted[i].duration;
-        const startB = sorted[i + 1].startTime;
-        // Seam between clip i and clip i+1
-        seams.push((endA + startB) / 2);
+      const snapPoints: number[] = [];
+
+      for (let i = 0; i < sorted.length; i++) {
+        const start = sorted[i].startTime;
+        const end = sorted[i].startTime + sorted[i].duration;
+        snapPoints.push(start, end);
+        if (i < sorted.length - 1) {
+          const nextStart = sorted[i + 1].startTime;
+          snapPoints.push((end + nextStart) / 2);
+        }
       }
-      let nearest = seams[0];
+
+      let nearest = snapPoints[0];
       let minDist = Math.abs(targetTime - nearest);
-      for (const s of seams) {
-        const d = Math.abs(targetTime - s);
+      for (const pt of snapPoints) {
+        const d = Math.abs(targetTime - pt);
         if (d < minDist) {
           minDist = d;
-          nearest = s;
+          nearest = pt;
         }
       }
       return nearest;
@@ -563,10 +568,6 @@ export default function App() {
     dropTime: number;
   }) => {
     const seam = findNearestSeam(dropTime, timelineClips);
-    if (seam === null) {
-      showToast('Place at least 2 clips on the timeline — transitions go between clips.');
-      return;
-    }
     const duration = 1.2;
     const tr: TimelineTransition = {
       id: generateId('tr'),
@@ -582,7 +583,6 @@ export default function App() {
     setTimelineTransitions((prev) => [...prev, tr]);
     setSelectedTransitionId(tr.id);
     setSelectedEffectId(null);
-    showToast(`Placed "${name}" between clips`);
   };
 
   const handleAddTransitionAtNearestSeam = (tr: TransitionDefinition) => {
@@ -1137,7 +1137,6 @@ export default function App() {
           }
           onMoveTransition={(id, dropTime) => {
             const seam = findNearestSeam(dropTime, timelineClips);
-            if (seam === null) return;
             setTimelineTransitions((prev) =>
               prev.map((t) =>
                 t.id === id
