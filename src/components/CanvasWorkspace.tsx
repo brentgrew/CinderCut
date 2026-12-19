@@ -45,7 +45,10 @@ const CanvasSlotCard: React.FC<CanvasSlotCardProps> = ({
       if (vid.currentTime < slot.trimStart || vid.currentTime >= slot.trimEnd) {
         vid.currentTime = slot.trimStart;
       }
-      vid.play().catch(() => {});
+      vid.play().catch(() => {
+        vid.muted = true;
+        vid.play().catch(() => {});
+      });
     } else {
       vid.pause();
     }
@@ -158,7 +161,15 @@ const CanvasSlotCard: React.FC<CanvasSlotCardProps> = ({
           <video
             ref={videoRef}
             src={media.url}
+            poster={media.thumbnail}
+            preload="auto"
             className="slot-media"
+            onLoadedData={() => {
+              const vid = videoRef.current;
+              if (vid && vid.currentTime === 0 && !slot.isPlaying) {
+                vid.currentTime = Math.min(media.duration, Math.max(slot.trimStart, 0.05));
+              }
+            }}
             onTimeUpdate={handleTimeUpdate}
             playsInline
           />
