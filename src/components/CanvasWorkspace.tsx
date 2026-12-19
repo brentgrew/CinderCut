@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import {
   Play,
   Pause,
@@ -38,21 +38,28 @@ const CanvasSlotCard: React.FC<CanvasSlotCardProps> = ({
   const willUpscale = media.width < resolution.width || media.height < resolution.height;
   const trimmedDuration = Math.max(0.1, slot.trimEnd - slot.trimStart);
 
-  useEffect(() => {
+  const handleTogglePlay = () => {
     const vid = videoRef.current;
     if (!vid || media.type !== 'video') return;
-    if (slot.isPlaying) {
-      if (vid.currentTime < slot.trimStart || vid.currentTime >= slot.trimEnd) {
+    if (vid.paused) {
+      if (vid.currentTime < slot.trimStart || vid.currentTime >= slot.trimEnd - 0.05) {
         vid.currentTime = slot.trimStart;
       }
-      vid.play().catch(() => {
-        vid.muted = true;
-        vid.play().catch(() => {});
-      });
+      onUpdateSlot({ isPlaying: true });
+      const playPromise = vid.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          vid.muted = true;
+          vid.play().catch(() => {
+            onUpdateSlot({ isPlaying: false });
+          });
+        });
+      }
     } else {
       vid.pause();
+      onUpdateSlot({ isPlaying: false });
     }
-  }, [slot.isPlaying, media.type, slot.trimStart, slot.trimEnd]);
+  };
 
   const handleTimeUpdate = () => {
     const vid = videoRef.current;
@@ -171,6 +178,7 @@ const CanvasSlotCard: React.FC<CanvasSlotCardProps> = ({
               }
             }}
             onTimeUpdate={handleTimeUpdate}
+            onEnded={() => onUpdateSlot({ isPlaying: false, currentTime: slot.trimStart })}
             playsInline
           />
         ) : (
@@ -207,7 +215,7 @@ const CanvasSlotCard: React.FC<CanvasSlotCardProps> = ({
               <button
                 type="button"
                 className="btn-icon-xs"
-                onClick={() => onUpdateSlot({ isPlaying: !slot.isPlaying })}
+                onClick={handleTogglePlay}
                 title={slot.isPlaying ? 'Pause' : 'Play trimmed segment'}
               >
                 {slot.isPlaying ? <Pause size={12} /> : <Play size={12} />}
