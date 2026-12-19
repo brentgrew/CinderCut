@@ -844,9 +844,13 @@ export default function App() {
       recorder.start();
       const fps = 30;
       const frameTime = 1 / fps;
+      const exportDuration = timelineClips.reduce(
+        (max, c) => Math.max(max, c.startTime + c.duration),
+        0
+      );
       let t = 0;
 
-      while (t <= totalDuration) {
+      while (t < exportDuration) {
         renderTimelineFrame(
           canvas,
           t,
@@ -857,10 +861,11 @@ export default function App() {
           mediaMap,
           elementCacheRef.current,
           true,
-          youtubeConfig
+          youtubeConfig,
+          true
         );
         setPlayhead(t);
-        setExportProgress(Math.min(100, Math.round((t / totalDuration) * 100)));
+        setExportProgress(Math.min(100, Math.round((t / Math.max(0.1, exportDuration)) * 100)));
         await new Promise((r) => setTimeout(r, 1000 / fps));
         t += frameTime;
       }

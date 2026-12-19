@@ -468,7 +468,8 @@ export function renderTimelineFrame(
   mediaMap: Map<string, MediaItem>,
   elementCache: Map<string, HTMLVideoElement | HTMLImageElement>,
   isPlaying = false,
-  youtubeConfig?: YouTubeOverlayConfig
+  youtubeConfig?: YouTubeOverlayConfig,
+  isExport = false
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -569,12 +570,15 @@ export function renderTimelineFrame(
       }
     }
   } else {
-    ctx.fillStyle = '#111827';
+    // Pure black during export; subtle placeholder only in live preview when empty
+    ctx.fillStyle = isExport ? '#000000' : '#111827';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#64748b';
-    ctx.font = `600 ${Math.round(h * 0.032)}px Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(`Cinder Cut • ${resolution.width}×${resolution.height}`, w / 2, h / 2);
+    if (!isExport && clips.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `600 ${Math.round(h * 0.032)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`Cinder Cut • ${resolution.width}×${resolution.height}`, w / 2, h / 2);
+    }
   }
 
   // Apply effect overlays
